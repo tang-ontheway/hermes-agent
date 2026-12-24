@@ -42,3 +42,34 @@ def test_get_toolset_models_returns_current_none_for_inactive_provider():
     assert inactive["default"] == "openai/gpt-5.4-image-2"
     assert active["current"] == "chatgpt-image-2"
     assert active["default"] == "chatgpt-image-2"
+
+
+def test_web_image_model_selection_updates_existing_openai_override(monkeypatch):
+    from contextlib import nullcontext
+
+    from plugins.image_gen import openai
+
+    auto = "gpt-image-2.5-sunburst"
+    medium = f"{auto}-medium"
+    image = {"provider": "openai", "model": f"{auto}-low", "openai": {"model": medium, "base_url": "https://example.org"}}
+    config = {"image_gen": image}
+    row = {"name": "OpenAI", "image_gen_plugin_name": "openai"}
+    monkeypatch.delenv("OPENAI_IMAGE_MODEL", raising=False)
+    with (
+        patch.object(tools_router, "load_config", return_value=config),
+        patch.object(tools_router, "save_config") as save,
+        patch.object(tools_router, "config_write_scope", return_value=nullcontext()),
+        patch.object(tools_router, "config_write_allowed_or_409"),
+        patch.object(tools_router, "_find_toolset_provider_row", return_value=row),
+        patch.object(tools_router, "_toolset_model_catalog", return_value=(openai.MODELS, openai.DEFAULT_MODEL)),
+        patch("plugins.image_gen._common.load_image_gen_config", return_value=image),
+    ):
+        assert openai._resolve_model()[0] == medium
+        assert asyncio.run(tools_router.get_toolset_models("image_gen"))["current"] == medium
+        choice = tools_router.ToolsetModelSelect(provider="OpenAI", model=auto)
+        asyncio.run(tools_router.select_toolset_model("image_gen", choice))
+        save.assert_called_once_with(config)
+        assert image["model"] == auto
+        assert image["openai"] == {"model": auto, "base_url": "https://example.org"}
+        assert openai._resolve_model()[0] == auto
+        assert asyncio.run(tools_router.get_toolset_models("image_gen"))["current"] == auto

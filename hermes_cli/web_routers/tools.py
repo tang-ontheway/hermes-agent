@@ -488,6 +488,11 @@ async def get_toolset_models(
                 section_cfg = config.get(section)
                 if isinstance(section_cfg, dict):
                     raw = section_cfg.get("model")
+                    if section == "image_gen" and plugin == "openai":
+                        scoped = section_cfg.get("openai")
+                        override = scoped.get("model") if isinstance(scoped, dict) else None
+                        if isinstance(override, str) and override in catalog:
+                            raw = override
                     if isinstance(raw, str) and raw.strip():
                         current = raw.strip()
                         if section == "image_gen":
@@ -532,7 +537,13 @@ async def select_toolset_model(
             if model_id not in catalog:
                 raise _bad_request(f"Unknown model {model_id!r} for backend {plugin!r}")
 
-            _dict_section(config, section)["model"] = model_id
+            section_cfg = _dict_section(config, section)
+            section_cfg["model"] = model_id
+            if section == "image_gen" and plugin == "openai":
+                # The OpenAI resolver prefers an existing override over the shared selection.
+                scoped = section_cfg.get("openai")
+                if isinstance(scoped, dict) and "model" in scoped:
+                    scoped["model"] = model_id
             save_config(config)
         return plugin
 
